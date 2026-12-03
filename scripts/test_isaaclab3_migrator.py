@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for audit_npz_quat_order.py and preflight_onnxruntime_and_eigen.py (zero external deps)."""
+"""Unit tests for unitree-isaaclab3-sim2real-migrator v1.1.0 (zero external deps)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ import zipfile
 from pathlib import Path
 from typing import Dict, Sequence, Tuple
 
+from audit_isaaclab3_branch_and_deploy import (
+    ROBOT_SPECS,
+    audit_isaaclab3_workspace,
+    main as isaaclab3_main,
+)
 from audit_npz_quat_order import audit_npz, main as npz_main
 from preflight_onnxruntime_and_eigen import main as preflight_main, scan_unitree_rl_lab_clone
 
@@ -40,11 +45,43 @@ def _write_npz(path: Path, arrays: Dict[str, bytes]) -> None:
             zf.writestr(f"{key}.npy", raw)
 
 
+def _scaffold_valid_robot(root: Path, robot: str, include_onnx_data: bool = True) -> None:
+    spec = ROBOT_SPECS[robot]
+    task_file = root / spec["task_init_rel"]
+    task_file.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f'gym.register(id="{tid}")' for tid in spec["expected_tasks"]]
+    task_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    ddir = root / spec["deploy_dir_rel"]
+    (ddir / "config/policy/velocity/v0/params").mkdir(parents=True, exist_ok=True)
+    (ddir / "config/policy/velocity/v0/exported").mkdir(parents=True, exist_ok=True)
+    (ddir / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n", encoding="utf-8")
+    (ddir / "config/config.yaml").write_text("policy_dir: policy/velocity/v0\n", encoding="utf-8")
+    (ddir / "config/policy/velocity/v0/exported/policy.onnx").write_bytes(b"ONNX")
+    if include_onnx_data:
+        (ddir / "config/policy/velocity/v0/exported/policy.onnx.data").write_bytes(b"WEIGHTS")
+
+    jmap = list(range(spec["joint_ids_len"]))
+    stiff = [40.0] * spec["motor_gain_len"]
+    damp = [2.0] * spec["motor_gain_len"]
+    dpos = [0.0] * spec["default_pos_len"]
+    deploy_yaml = (
+        f"joint_ids_map: {jmap}\n"
+        f"step_dt: 0.02\n"
+        f"stiffness: {stiff}\n"
+        f"damping: {damp}\n"
+        f"default_joint_pos: {dpos}\n"
+        "commands:\n  base_velocity:\n    ranges:\n      lin_vel_x: [-0.5, 1.0]\n"
+        "actions:\n  JointPositionAction:\n    scale: 0.25\n"
+        "observations:\n  policy:\n    clip: [-100.0, 100.0]\n"
+    )
+    (ddir / "config/policy/velocity/v0/params/deploy.yaml").write_text(deploy_yaml, encoding="utf-8")
+
+
 class TestAuditNpzQuatOrder(unittest.TestCase):
     def test_valid_xyzw_isaaclab3_archive_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "g1_walk_v3.npz"
-            # Upright identity-like quaternions in xyzw: [0, 0, 0, 1]
             quats = [0.0, 0.0, 0.0, 1.0, 0.01, -0.02, 0.03, 0.9993]
             _write_npz(
                 p,
@@ -84,7 +121,6 @@ class TestAuditNpzQuatOrder(unittest.TestCase):
     def test_mislabeled_wxyz_data_claiming_xyzw_caught_by_heuristic(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "mislabeled_xyzw.npz"
-            # Claims xyzw, but col0 is ~1.0 and col3 is ~0.0 (classic un-converted wxyz!)
             _write_npz(
                 p,
                 {
@@ -165,6 +201,67 @@ class TestPreflightOnnxRuntimeAndEigen(unittest.TestCase):
             res = scan_unitree_rl_lab_clone(Path(td))
             self.assertFalse(res["passed"])
             self.assertTrue(any("No CMakeLists.txt or C/C++ files" in e for e in res["errors"]))
+
+
+class TestAuditIsaacLab3BranchAndDeployV110(unittest.TestCase):
+    def test_all_five_isaaclab3_robots_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for robot in ("g1_29dof", "go2", "r1", "h2", "as2"):
+                _scaffold_valid_robot(root, robot, include_onnx_data=True)
+            res = audit_isaaclab3_workspace(root)
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(isaaclab3_main(["--repo-root", str(root)]), 0)
+
+    def test_missing_onnx_external_data_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _scaffold_valid_robot(root, "as2", include_onnx_data=False)
+            res = audit_isaaclab3_workspace(root, robots=("as2",))
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("policy.onnx.data" in e for e in res["errors"]))
+            self.assertEqual(isaaclab3_main(["--repo-root", str(root), "--robots", "as2"]), 1)
+
+    def test_r1_wrong_joint_map_length_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _scaffold_valid_robot(root, "r1", include_onnx_data=True)
+            dy = root / "deploy/robots/r1/config/policy/velocity/v0/params/deploy.yaml"
+            # Corrupt joint_ids_map from 24 to 29 (G1 copy-paste mistake)
+            txt = dy.read_text(encoding="utf-8").replace(
+                f"joint_ids_map: {list(range(24))}",
+                f"joint_ids_map: {list(range(29))}",
+            )
+            dy.write_text(txt, encoding="utf-8")
+            res = audit_isaaclab3_workspace(root, robots=("r1",))
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("joint_ids_map" in e and "expected 24" in e for e in res["errors"]))
+
+    def test_h2_missing_flat_direct_task_id_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _scaffold_valid_robot(root, "h2", include_onnx_data=True)
+            tinit = root / ROBOT_SPECS["h2"]["task_init_rel"]
+            tinit.write_text('gym.register(id="Unitree-H2-Velocity")\n', encoding="utf-8")
+            res = audit_isaaclab3_workspace(root, robots=("h2",))
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("Unitree-H2-Velocity-Flat-Direct" in e for e in res["errors"]))
+
+    def test_missing_branch_tasks_on_main_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            res = audit_isaaclab3_workspace(root, robots=("r1", "h2", "as2"))
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("git checkout isaaclab3.0" in e for e in res["errors"]))
+
+    def test_allow_single_file_onnx_flag_works(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _scaffold_valid_robot(root, "go2", include_onnx_data=False)
+            self.assertEqual(
+                isaaclab3_main(["--repo-root", str(root), "--robots", "go2", "--allow-single-file-onnx"]),
+                0,
+            )
 
 
 if __name__ == "__main__":

@@ -14,6 +14,10 @@ This repository directly provides zero-dependency, fail-closed migration auditor
 
 ## 1. What's New in `v1.1.0` (`unitree_rl_lab` `isaaclab3.0` PR `#156`)
 
+<!-- WAVE12_DAY0_GUIDE:START -->
+> **Day-0 Engineering Deep Dive (2026-12-04)**: Read the full code-verified walkthrough covering `unitree_rl_lab` PR `#156` (`R1`/`H2`/`As2` ONNX + `deploy.yaml` dimensions) and `unitree_sim_isaaclab` Launcher + MCP Server handshake → **[Unitree R1, H2 & As2 Isaac Lab 3.0 + MCP Server Guide](https://www.lllrobots.com/en/insights/unitree-r1-h2-as2-isaac-lab-3-0-mcp-server-guide.html?utm_source=github&utm_medium=readme&utm_campaign=unitree-isaaclab3-sim2real-migrator)**
+<!-- WAVE12_DAY0_GUIDE:END -->
+
 On `2026-12-03`, `unitreerobotics/unitree_rl_lab` merged PR [`#156`](https://github.com/unitreerobotics/unitree_rl_lab/pull/156) (`746ccdfbd3`) into the **`isaaclab3.0` branch** (not yet merged to `main`), adding **`R1`**, **`H2`**, and **`As2`** velocity tasks alongside updated `G1-29dof` and `Go2` local deploy trees and split `policy.onnx` + `policy.onnx.data` exports.
 
 | Robot (`isaaclab3.0`) | Registered Velocity Tasks (`__init__.py`) | `deploy.yaml` Mapped Joints / Motor Gains | Local Deploy Tree (`deploy/robots/...`) |

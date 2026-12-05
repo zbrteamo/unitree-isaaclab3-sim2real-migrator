@@ -3,7 +3,9 @@
 This repository directly provides zero-dependency, fail-closed offline migration and deployment auditors for **Unitree Isaac Lab 3.0** (`unitreerobotics/unitree_rl_lab` PR `#156` `746ccdfbd3`) and **SuperMimic H2X** (`unitreerobotics/unitree_rl_mjlab@supermimic` `e37cf27829`) across **Unitree G1-29dof EDU, Go2 EDU, R1, H2/H2-X, and As2 EDU** in 2026. Maintained by **GUMA Robotics (Shanghai)**—builders of **GUMA Robots Studio**, **GUMA Motion Studio**, and **GUMA Embodied Brain**—`v1.2.0` ships **4 read-only Python pre-flight auditors** verified by **26 passing unit tests** covering SuperMimic H2X `31-DOF` (`23 CTRL + 8 HELD`) deploy contracts, `1590`-dim ONNX I/O, `.npz` tensor shapes, `isaaclab3.0` tasks, and Eigen UB.
 
 <!-- TOP_SANDBOX_3D_CTA:START -->
-## Featured H2/H2X Sim-to-Real Guides, 3D Sandbox & 1080P Demos
+## Day-0 SuperMimic H2-X Guide, 3D Sandbox & 1080P Demos
+
+- **Day-0 Wave-14 SuperMimic H2-X Deploy Guide (`v1.2.0` Companion)**: [Read the Unitree H2-X SuperMimic & mjlab GenCoord Deploy Guide](https://www.lllrobots.com/en/insights/unitree-h2x-supermimic-mjlab-gencoord-deploy-guide.html?utm_source=github&utm_medium=readme_top&utm_campaign=unitree-isaaclab3-sim2real-migrator) — full code-verified breakdown of `unitree_rl_mjlab@supermimic` (`e37cf27829`), `31-DOF` (`23 CTRL + 8 HELD`) joint mapping, `1590`-dim ONNX I/O, and `NpzReader.h`.
 
 - **Unitree H2 / H2X `unitree_rl_mjlab` & Sim-to-Real Research Guide**: [Read the Unitree H2 / H2X RL & Sim-to-Real Engineering Guide](https://www.lllrobots.com/en/insights/unitree-h2-h2x-rl-mjlab-sim2real-research-guide.html?utm_source=github&utm_medium=readme&utm_campaign=unitree-isaaclab3-sim2real-migrator) — architecture, `31-DOF` joint-map boundaries, and MuJoCo-to-hardware preflight checks for full-size Unitree bipedal research platforms.
 
@@ -64,7 +66,7 @@ python3 scripts/audit_isaaclab3_branch_and_deploy.py --repo-root /path/to/unitre
 
 ## 4. Companion Unitree Open-Source Repositories (9-Repo Cluster)
 
-- **Awesome Unitree Master Index (39 EN Guides + 9 Open-Source Repos + GitHub Pages)**: [awesome-unitree-sdk2-ros2](https://github.com/zbrteamo/awesome-unitree-sdk2-ros2) · [GitHub Pages](https://zbrteamo.github.io/awesome-unitree-sdk2-ros2/)
+- **Awesome Unitree Master Index (40 EN Guides + 9 Open-Source Repos + GitHub Pages)**: [awesome-unitree-sdk2-ros2](https://github.com/zbrteamo/awesome-unitree-sdk2-ros2) · [GitHub Pages](https://zbrteamo.github.io/awesome-unitree-sdk2-ros2/)
 
 - **Unitree SDK2 & CycloneDDS Doctor**: [unitree-sdk2-dds-doctor](https://github.com/zbrteamo/unitree-sdk2-dds-doctor)
 

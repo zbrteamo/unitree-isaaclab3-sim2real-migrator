@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
 """Read-only, fail-closed offline deployment auditor for Unitree H2X SuperMimic.
 
-Audits the C++ deployment contract introduced on
-`unitreerobotics/unitree_rl_mjlab@supermimic` (commit `e37cf27829`,
-`deploy/robots/h2x/`):
-  1. 31-DOF `joint_ids_map` permutation & motor slots (head 15-16 -> slots 29-30;
-     arms 17-30 -> slots 15-28), positive 31-element stiffness/damping, `step_dt=0.02`.
-  2. Disjoint 23 CTRL + 8 HELD = 31 joint partition
-     (`held_joint_ids: [15, 16, 21, 22, 23, 28, 29, 30]`), 23-element action
-     `scale` and `offset`.
-  3. Observation & ONNX I/O contract: input `obs` (1590 = 910 history + 680 goal
-     window), input `time_step` (1), output `actions` (23), plus `.onnx.data`
-     external-weight pairing check (pure-stdlib protobuf wire parser).
-  4. Reference motion `.npz` contract (`State_Track.cpp:16-51`): required arrays
-     `root_pos_w [N,3]`, `root_quat_w [N,4]`, `joint_pos [N,31]`,
-     `joint_vel [N,31]` in float32 (`<f4`), `N >= 10`, unit-norm quaternions,
-     and `fps == 50` matching `step_dt == 0.02`.
+Supports BOTH upstream `unitreerobotics/unitree_rl_mjlab@supermimic` deploy
+architectures (zero external dependencies, Python 3.9+ stdlib only):
 
-Zero external dependencies (Python 3.9+ stdlib only). Returns exit code 0 only
-when all requested checks pass; fails closed (exit code 1) otherwise.
+1. **v1.2.1 `State_SuperMimic` architecture (`9cbbefdbbd`, 2026-12-06 rewrite)**:
+   - Recursive indent-aware duplicate YAML sibling-key scanner on
+     `deploy/robots/h2x/config/config.yaml` (catches silent-overwrite bugs such
+     as duplicate `FSM.SuperMimic_common` blocks at lines 120 & 146).
+   - Validates `direct_reference_joints` (must be subset of 23 policy joints,
+     never wrists/head per `State_SuperMimic.cpp:237`), `gain_override`
+     (`{sdk_joint: [kp, kd]}` with positive finite pairs), `ref_deviation`
+     safety thresholds (`grav_z` in `(-1, 0)`, `frames >= 1`, `grace_ticks >= 0`),
+     and `State_SuperMimic` ONNX `ModelProto.metadata_props` (field 14:
+     `joint_names[31]`, `joint_stiffness[31]`, `joint_damping[31]`,
+     `default_joint_pos[31]`, `action_scale[23]`).
+
+2. **Legacy `State_Track` + `deploy.yaml` architecture (`e37cf27829`, 2026-12-05)**:
+   - 31-DOF `joint_ids_map` bijection (head 15-16 -> motor slots 29-30; arms
+     17-30 -> slots 15-28), positive 31-element stiffness/damping, `step_dt=0.02`.
+   - Disjoint 23 CTRL + 8 HELD = 31 partition (`held_joint_ids`).
+   - ONNX I/O (`obs=1590`, `time_step=1`, `actions=23`, `.onnx.data` pairing).
+   - Reference motion `.npz` contract (`root_pos_w [N,3]`, `root_quat_w [N,4]`,
+     `joint_pos [N,31]`, `joint_vel [N,31]` in `<f4` float32, C-order or
+     Fortran-order, `N >= 10`, unit-norm quaternions, `fps == 50`).
+
+Returns exit code 0 only when all requested checks pass; fails closed (exit 1)
+otherwise.
 """
 
 from __future__ import annotations
@@ -58,6 +66,33 @@ EXPECTED_OBS_TERMS: Dict[str, Tuple[int, int]] = {
     "track_command": (620, 1),     # [joint_pos(31), joint_vel(31)] x 10
     "track_anchor_ori": (60, 1),   # rot6d(6) x 10
 }
+# Verified against unitree_rl_mjlab@9cbbefdbbd deploy/robots/h2x/src/State_SuperMimic.cpp:17-28
+H2X_SDK_JOINT_NAMES: Tuple[str, ...] = (
+    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint", "left_knee_joint",
+    "left_ankle_pitch_joint", "left_ankle_roll_joint",
+    "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint", "right_knee_joint",
+    "right_ankle_pitch_joint", "right_ankle_roll_joint",
+    "waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint",
+    "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint", "left_elbow_joint",
+    "left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
+    "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint", "right_elbow_joint",
+    "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint",
+    "head_pitch_joint", "head_yaw_joint",
+)
+H2X_SDK_JOINT_SET = set(H2X_SDK_JOINT_NAMES)
+H2X_HELD_JOINT_NAMES = {
+    "left_wrist_roll_joint", "left_wrist_pitch_joint", "left_wrist_yaw_joint",
+    "right_wrist_roll_joint", "right_wrist_pitch_joint", "right_wrist_yaw_joint",
+    "head_pitch_joint", "head_yaw_joint",
+}
+H2X_POLICY_JOINT_NAMES = H2X_SDK_JOINT_SET - H2X_HELD_JOINT_NAMES
+REQUIRED_ONNX_METADATA_KEYS = (
+    "joint_names",
+    "joint_stiffness",
+    "joint_damping",
+    "default_joint_pos",
+    "action_scale",
+)
 NUM_RE = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
 
 
@@ -398,7 +433,11 @@ def _parse_tensor_external_locations(buf: bytes) -> Tuple[int, List[str]]:
     return data_location, locs
 
 
-def inspect_onnx_contract(onnx_path: Path) -> Dict[str, Any]:
+def inspect_onnx_contract(
+    onnx_path: Path,
+    *,
+    require_state_supermimic_metadata: bool = False,
+) -> Dict[str, Any]:
     errors: List[str] = []
     warnings: List[str] = []
     if not onnx_path.is_file():
@@ -418,13 +457,22 @@ def inspect_onnx_contract(onnx_path: Path) -> Dict[str, Any]:
     outputs: List[Tuple[str, List[Any]]] = []
     initializer_names: set = set()
     external_files: set = set()
+    metadata_props: Dict[str, str] = {}
 
     try:
         graph_buf: Optional[bytes] = None
         for fnum, wtype, val in _iter_proto_fields(raw):
-            if fnum == 7 and wtype == 2:
+            if fnum == 7 and wtype == 2 and graph_buf is None:
                 graph_buf = val
-                break
+            elif fnum == 14 and wtype == 2:  # ModelProto.metadata_props (StringStringEntryProto)
+                mk, mv = "", ""
+                for mf, mw, mval in _iter_proto_fields(val):
+                    if mf == 1 and mw == 2:
+                        mk = mval.decode("utf-8", errors="replace")
+                    elif mf == 2 and mw == 2:
+                        mv = mval.decode("utf-8", errors="replace")
+                if mk:
+                    metadata_props[mk] = mv
         if graph_buf is None:
             errors.append("ONNX ModelProto missing GraphProto (field 7)")
         else:
@@ -481,6 +529,45 @@ def inspect_onnx_contract(onnx_path: Path) -> Dict[str, Any]:
         if last_out != EXPECTED_CTRL_DOF:
             errors.append(f"ONNX output 0 ('{out0_name}') last dimension must be {EXPECTED_CTRL_DOF}, got {out0_dims}")
 
+    # Validate State_SuperMimic ONNX custom metadata (9cbbefdbbd, State_SuperMimic.cpp:290-304)
+    check_meta = require_state_supermimic_metadata or any(k in metadata_props for k in REQUIRED_ONNX_METADATA_KEYS)
+    metadata_summary: Optional[Dict[str, Any]] = None
+    if check_meta:
+        metadata_summary = {"keys_present": sorted(metadata_props.keys())}
+        for mk in REQUIRED_ONNX_METADATA_KEYS:
+            if mk not in metadata_props:
+                errors.append(f"ONNX metadata_props missing required State_SuperMimic key '{mk}'")
+        if "joint_names" in metadata_props:
+            jnames = [s.strip() for s in metadata_props["joint_names"].split(",") if s.strip()]
+            metadata_summary["joint_names_count"] = len(jnames)
+            if len(jnames) != EXPECTED_TOTAL_DOF:
+                errors.append(f"ONNX metadata joint_names must have {EXPECTED_TOTAL_DOF} entries, got {len(jnames)}")
+            elif len(set(jnames)) != EXPECTED_TOTAL_DOF:
+                errors.append("ONNX metadata joint_names contains duplicates")
+            unknown_j = [j for j in jnames if j not in H2X_SDK_JOINT_SET]
+            if unknown_j:
+                errors.append(f"ONNX metadata joint_names contains unknown H2X SDK joints: {unknown_j}")
+        for mk, exp_len, req_pos in (
+            ("joint_stiffness", EXPECTED_TOTAL_DOF, True),
+            ("joint_damping", EXPECTED_TOTAL_DOF, True),
+            ("default_joint_pos", EXPECTED_TOTAL_DOF, False),
+            ("action_scale", EXPECTED_CTRL_DOF, True),
+        ):
+            if mk in metadata_props:
+                raw_items = [s.strip() for s in metadata_props[mk].split(",") if s.strip()]
+                try:
+                    vals = [float(x) for x in raw_items]
+                except ValueError:
+                    errors.append(f"ONNX metadata '{mk}' contains non-numeric values")
+                    continue
+                metadata_summary[f"{mk}_count"] = len(vals)
+                if len(vals) != exp_len:
+                    errors.append(f"ONNX metadata '{mk}' must have {exp_len} entries, got {len(vals)}")
+                elif any(not math.isfinite(v) for v in vals):
+                    errors.append(f"ONNX metadata '{mk}' contains NaN/Inf")
+                elif req_pos and any(v <= 0.0 for v in vals):
+                    errors.append(f"ONNX metadata '{mk}' contains non-positive values")
+
     # External weight (.onnx.data) pairing check
     sibling_data = onnx_path.with_name(onnx_path.name + ".data")
     for rel_loc in sorted(external_files):
@@ -496,7 +583,225 @@ def inspect_onnx_contract(onnx_path: Path) -> Dict[str, Any]:
         "size_bytes": len(raw),
         "inputs": runtime_inputs,
         "outputs": [{"name": n, "dims": d} for n, d in outputs],
+        "metadata_props": metadata_summary,
         "external_data_refs": sorted(external_files),
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+# ---------------- v1.2.1 State_SuperMimic config.yaml Auditor (9cbbefdbbd) ----------------
+
+def find_duplicate_yaml_keys(text: str) -> List[Dict[str, Any]]:
+    """Indent-aware single-pass scanner detecting duplicate sibling keys within each YAML mapping scope."""
+    # Stack entries: (indent, path_tuple, seen_children_dict_of_key_to_line_numbers)
+    root_seen: Dict[str, List[int]] = {}
+    all_scopes: List[Tuple[Tuple[str, ...], Dict[str, List[int]]]] = [((), root_seen)]
+    stack: List[Tuple[int, Tuple[str, ...], Dict[str, List[int]]]] = [(-1, (), root_seen)]
+    in_flow_brackets = 0
+
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        clean = _strip_yaml_comment(raw_line).rstrip()
+        if not clean.strip():
+            continue
+        stripped = clean.lstrip()
+        indent = len(clean) - len(stripped)
+
+        if in_flow_brackets > 0:
+            in_flow_brackets += stripped.count("[") + stripped.count("{") - stripped.count("]") - stripped.count("}")
+            in_flow_brackets = max(0, in_flow_brackets)
+            continue
+
+        if stripped.startswith("-"):
+            in_flow_brackets += stripped.count("[") + stripped.count("{") - stripped.count("]") - stripped.count("}")
+            in_flow_brackets = max(0, in_flow_brackets)
+            continue
+
+        m = re.match(r"^([A-Za-z0-9_.-]+)\s*:(.*)$", stripped)
+        if m:
+            key = m.group(1)
+            rest = m.group(2).strip()
+            while len(stack) > 1 and stack[-1][0] >= indent:
+                stack.pop()
+            parent_path, parent_seen = stack[-1][1], stack[-1][2]
+            parent_seen.setdefault(key, []).append(lineno)
+            # Push new isolated mapping scope if value is empty (nested block)
+            if rest == "":
+                child_path = parent_path + (key,)
+                child_seen: Dict[str, List[int]] = {}
+                all_scopes.append((child_path, child_seen))
+                stack.append((indent, child_path, child_seen))
+            else:
+                in_flow_brackets += rest.count("[") + rest.count("{") - rest.count("]") - rest.count("}")
+                in_flow_brackets = max(0, in_flow_brackets)
+
+    duplicates: List[Dict[str, Any]] = []
+    for scope_path, seen in all_scopes:
+        for key, lnos in seen.items():
+            if len(lnos) > 1:
+                duplicates.append({"path": ".".join(scope_path + (key,)), "lines": lnos})
+    return duplicates
+
+
+def _extract_fsm_blocks(text: str) -> Dict[str, List[str]]:
+    """Extract indented blocks under top-level `FSM:` (keeping last occurrence like yaml-cpp)."""
+    blocks: Dict[str, List[str]] = {}
+    in_fsm = False
+    cur_state: Optional[str] = None
+    for raw_line in text.splitlines():
+        clean = _strip_yaml_comment(raw_line).rstrip()
+        if not clean.strip():
+            continue
+        indent = len(clean) - len(clean.lstrip())
+        s = clean.lstrip()
+        if indent == 0:
+            in_fsm = s.startswith("FSM:")
+            cur_state = None
+            continue
+        if not in_fsm:
+            continue
+        if indent == 2 and s.endswith(":"):
+            cur_state = s[:-1].strip()
+            blocks[cur_state] = []
+        elif cur_state is not None and indent >= 4:
+            blocks[cur_state].append(clean)
+    return blocks
+
+
+def audit_state_supermimic_config_yaml(config_path: Path) -> Dict[str, Any]:
+    """Fail-closed auditor for 9cbbefdbbd `deploy/robots/h2x/config/config.yaml`."""
+    errors: List[str] = []
+    warnings: List[str] = []
+    if not config_path.is_file():
+        return {"passed": False, "errors": [f"Missing config.yaml: {config_path}"], "warnings": []}
+
+    text = config_path.read_text(encoding="utf-8", errors="replace")
+
+    # 1. Catch duplicate sibling YAML keys (e.g. duplicate FSM.SuperMimic_common at L120 & L146)
+    dups = find_duplicate_yaml_keys(text)
+    for d in dups:
+        errors.append(
+            f"Duplicate YAML key '{d['path']}' at lines {d['lines']} "
+            f"(yaml-cpp silently overwrites earlier blocks — edits to the first block are ignored at runtime)"
+        )
+
+    # 2. Check virtual_remote_keys safety flag
+    vm = re.search(r"^\s*virtual_remote_keys\s*:\s*(\S+)", text, flags=re.M)
+    if vm and vm.group(1).lower() == "true":
+        warnings.append("virtual_remote_keys is true (must be false on physical H2X hardware)")
+
+    fsm_blocks = _extract_fsm_blocks(text)
+    if "SuperMimic_common" not in fsm_blocks:
+        errors.append("FSM.SuperMimic_common block missing in config.yaml")
+        return {
+            "passed": False,
+            "config_path": str(config_path),
+            "duplicate_keys": dups,
+            "errors": errors,
+            "warnings": warnings,
+        }
+
+    common_lines = fsm_blocks["SuperMimic_common"]
+    common_text = "\n".join(common_lines)
+
+    # 3. Validate ref_deviation safety parameters
+    ref_m = re.search(r"ref_deviation\s*:\s*\{([^}]*)\}", common_text)
+    ref_info: Dict[str, Any] = {}
+    if not ref_m:
+        errors.append("FSM.SuperMimic_common missing ref_deviation safety block")
+    else:
+        body = ref_m.group(1)
+        en_m = re.search(r"enable\s*:\s*(true|false)", body, flags=re.I)
+        gz_m = re.search(r"grav_z\s*:\s*([-+]?\d+(?:\.\d+)?)", body)
+        fr_m = re.search(r"frames\s*:\s*(-?\d+)", body)
+        gr_m = re.search(r"grace_ticks\s*:\s*(-?\d+)", body)
+        if en_m:
+            ref_info["enable"] = en_m.group(1).lower() == "true"
+            if not ref_info["enable"]:
+                warnings.append("ref_deviation.enable is false (60-degree orientation safety trip disabled)")
+        if gz_m:
+            gz = float(gz_m.group(1))
+            ref_info["grav_z"] = gz
+            if not (-1.0 < gz < 0.0):
+                errors.append(f"ref_deviation.grav_z must be in (-1.0, 0.0), got {gz}")
+        else:
+            errors.append("ref_deviation missing grav_z")
+        if fr_m:
+            fr = int(fr_m.group(1))
+            ref_info["frames"] = fr
+            if fr < 1:
+                errors.append(f"ref_deviation.frames must be >= 1, got {fr}")
+        if gr_m:
+            gr = int(gr_m.group(1))
+            ref_info["grace_ticks"] = gr
+            if gr < 0:
+                errors.append(f"ref_deviation.grace_ticks must be >= 0, got {gr}")
+
+    # 4. Validate direct_reference_joints (State_SuperMimic.cpp:229-237: must be policy joints)
+    drj_m = re.search(r"direct_reference_joints\s*:\s*\[([^\]]*)\]", common_text, flags=re.S)
+    direct_ref_joints: List[str] = []
+    if drj_m:
+        direct_ref_joints = [s.strip().strip("'\"") for s in drj_m.group(1).split(",") if s.strip()]
+        for jn in direct_ref_joints:
+            if jn not in H2X_SDK_JOINT_SET:
+                errors.append(f"direct_reference_joints contains unknown H2X SDK joint '{jn}'")
+            elif jn not in H2X_POLICY_JOINT_NAMES:
+                errors.append(
+                    f"direct_reference_joints '{jn}' is a held wrist/head joint (not a policy joint; "
+                    f"State_SuperMimic.cpp:237 throws runtime_error)"
+                )
+
+    # 5. Validate gain_override {joint: [kp, kd]} (State_SuperMimic.cpp:240-249)
+    gain_overrides: Dict[str, List[float]] = {}
+    in_go = False
+    for ln in common_lines:
+        ind = len(ln) - len(ln.lstrip())
+        s = ln.lstrip()
+        if ind == 4 and s.startswith("gain_override:"):
+            in_go = True
+            continue
+        if in_go:
+            if ind <= 4:
+                in_go = False
+                continue
+            gm = re.match(r"^([A-Za-z0-9_]+)\s*:\s*\[([^\]]*)\]", s)
+            if gm:
+                jname = gm.group(1)
+                vals = [float(x) for x in NUM_RE.findall(gm.group(2))]
+                gain_overrides[jname] = vals
+                if jname not in H2X_SDK_JOINT_SET:
+                    errors.append(f"gain_override contains unknown H2X SDK joint '{jname}'")
+                if len(vals) != 2 or any(not math.isfinite(v) or v <= 0.0 for v in vals):
+                    errors.append(f"gain_override['{jname}'] must be [kp > 0, kd > 0], got {vals}")
+
+    # 6. Validate registered type: SuperMimic states in FSM._
+    sm_states: List[str] = []
+    if "_" in fsm_blocks:
+        cur_reg: Optional[str] = None
+        for ln in fsm_blocks["_"]:
+            ind = len(ln) - len(ln.lstrip())
+            s = ln.lstrip()
+            if ind == 4 and s.endswith(":"):
+                cur_reg = s[:-1].strip()
+            elif ind >= 6 and cur_reg and re.match(r"^type\s*:\s*SuperMimic\b", s):
+                sm_states.append(cur_reg)
+        for st_name in sm_states:
+            if st_name not in fsm_blocks:
+                errors.append(f"Registered SuperMimic state '{st_name}' missing its FSM block")
+            else:
+                st_txt = "\n".join(fsm_blocks[st_name])
+                for req_k in ("policy:", "motion_file:", "start_frame:", "play_frames:"):
+                    if req_k not in st_txt:
+                        errors.append(f"SuperMimic state '{st_name}' missing required key '{req_k[:-1]}'")
+
+    return {
+        "passed": len(errors) == 0,
+        "config_path": str(config_path),
+        "duplicate_keys": dups,
+        "ref_deviation": ref_info,
+        "direct_reference_joints": direct_ref_joints,
+        "gain_override_count": len(gain_overrides),
+        "supermimic_states_count": len(sm_states),
         "errors": errors,
         "warnings": warnings,
     }
@@ -632,9 +937,11 @@ def audit_supermimic_h2x(
     *,
     policy_dir: Optional[Path] = None,
     deploy_yaml: Optional[Path] = None,
+    config_yaml: Optional[Path] = None,
     onnx_path: Optional[Path] = None,
     npz_path: Optional[Path] = None,
     yaml_only: bool = False,
+    require_onnx_metadata: bool = False,
 ) -> Dict[str, Any]:
     if policy_dir is not None:
         deploy_yaml = deploy_yaml or (policy_dir / "params" / "deploy.yaml")
@@ -644,24 +951,38 @@ def audit_supermimic_h2x(
                 cand = sorted((policy_dir / "params").glob("*.npz"))
                 npz_path = cand[0] if cand else (policy_dir / "params" / "walk1_subject2.npz")
 
-    if deploy_yaml is None:
-        return {"passed": False, "errors": ["Must provide --policy-dir or --deploy-yaml"]}
+    if deploy_yaml is None and config_yaml is None and onnx_path is None and npz_path is None:
+        return {"passed": False, "errors": ["Must provide --config-yaml (9cbbefdbbd), --policy-dir, or --deploy-yaml (e37cf27829)"]}
 
-    yaml_res = audit_deploy_yaml(deploy_yaml)
-    onnx_res = inspect_onnx_contract(onnx_path) if (onnx_path is not None and not yaml_only) else None
-    expected_fps = (1.0 / yaml_res["step_dt"]) if yaml_res.get("step_dt") else 50.0
+    cfg_res = audit_state_supermimic_config_yaml(config_yaml) if config_yaml is not None else None
+    yaml_res = audit_deploy_yaml(deploy_yaml) if deploy_yaml is not None else None
+    req_meta = require_onnx_metadata or (config_yaml is not None)
+    onnx_res = (
+        inspect_onnx_contract(onnx_path, require_state_supermimic_metadata=req_meta)
+        if (onnx_path is not None and not yaml_only)
+        else None
+    )
+    expected_fps = (1.0 / yaml_res["step_dt"]) if (yaml_res and yaml_res.get("step_dt")) else 50.0
     npz_res = audit_motion_npz(npz_path, expected_fps=expected_fps) if (npz_path is not None and not yaml_only) else None
 
-    all_errors: List[str] = list(yaml_res["errors"])
+    all_errors: List[str] = []
+    if cfg_res is not None:
+        all_errors.extend(cfg_res["errors"])
+    if yaml_res is not None:
+        all_errors.extend(yaml_res["errors"])
     if onnx_res is not None:
         all_errors.extend(onnx_res["errors"])
     if npz_res is not None:
         all_errors.extend(npz_res["errors"])
 
+    mode = "state_supermimic_9cbbefdbbd" if config_yaml is not None else "legacy_state_track_e37cf27829"
     return {
         "passed": len(all_errors) == 0,
+        "schema": "unitree_supermimic_h2x_audit/1.2.1",
+        "mode": mode,
         "target": "unitree_rl_mjlab@supermimic (H2X 31-DOF / 23 CTRL + 8 HELD)",
         "yaml_only": yaml_only,
+        "config_yaml": cfg_res,
         "deploy_yaml": yaml_res,
         "onnx": onnx_res,
         "motion_npz": npz_res,
@@ -671,21 +992,25 @@ def audit_supermimic_h2x(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Read-only offline preflight auditor for Unitree H2X SuperMimic deploy contracts."
+        description="Read-only offline preflight auditor for Unitree H2X SuperMimic (9cbbefdbbd State_SuperMimic & legacy e37cf27829)."
     )
-    parser.add_argument("--policy-dir", type=Path, default=None, help="Path to deploy/robots/h2x/config/policy/mimic/<clip>")
-    parser.add_argument("--deploy-yaml", type=Path, default=None, help="Explicit path to params/deploy.yaml")
-    parser.add_argument("--onnx", type=Path, default=None, help="Explicit path to exported/policy.onnx")
+    parser.add_argument("--config-yaml", type=Path, default=None, help="Path to 9cbbefdbbd deploy/robots/h2x/config/config.yaml")
+    parser.add_argument("--policy-dir", type=Path, default=None, help="Path to legacy e37cf27829 deploy/robots/h2x/config/policy/mimic/<clip>")
+    parser.add_argument("--deploy-yaml", type=Path, default=None, help="Explicit path to legacy params/deploy.yaml")
+    parser.add_argument("--onnx", type=Path, default=None, help="Explicit path to exported policy_motion.onnx / policy.onnx")
     parser.add_argument("--npz", type=Path, default=None, help="Explicit path to reference motion .npz")
-    parser.add_argument("--yaml-only", action="store_true", help="Audit deploy.yaml contract only (skip ONNX & .npz)")
+    parser.add_argument("--yaml-only", action="store_true", help="Audit YAML contract only (skip ONNX & .npz)")
+    parser.add_argument("--require-onnx-metadata", action="store_true", help="Require State_SuperMimic ONNX custom metadata_props")
     args = parser.parse_args(argv)
 
     report = audit_supermimic_h2x(
         policy_dir=args.policy_dir,
         deploy_yaml=args.deploy_yaml,
+        config_yaml=args.config_yaml,
         onnx_path=args.onnx,
         npz_path=args.npz,
         yaml_only=args.yaml_only,
+        require_onnx_metadata=args.require_onnx_metadata,
     )
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1

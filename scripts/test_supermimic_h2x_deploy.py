@@ -83,6 +83,7 @@ def _build_synthetic_onnx(
     time_step_dim: int = 1,
     actions_dim: int = 23,
     external_data_loc: str = "",
+    metadata_props: dict | None = None,
 ) -> bytes:
     graph = b""
     graph += _pb_bytes(11, _pb_value_info("obs", [1, obs_dim]))
@@ -92,7 +93,52 @@ def _build_synthetic_onnx(
         entry = _pb_bytes(1, b"location") + _pb_bytes(2, external_data_loc.encode("utf-8"))
         tensor = _pb_bytes(8, b"w0") + _pb_varint(9, 1) + _pb_bytes(13, entry)
         graph += _pb_bytes(5, tensor)
-    return _pb_varint(1, 9) + _pb_bytes(7, graph) + b"\x00" * 32
+    model = _pb_varint(1, 9) + _pb_bytes(7, graph)
+    if metadata_props:
+        for mk, mv in metadata_props.items():
+            entry = _pb_bytes(1, mk.encode("utf-8")) + _pb_bytes(2, mv.encode("utf-8"))
+            model += _pb_bytes(14, entry)
+    return model + b"\x00" * 32
+
+
+VALID_STATE_SUPERMIMIC_CONFIG = """\
+virtual_remote_keys: false
+FSM:
+  _:
+    Passive:
+      id: 1
+    FixStand:
+      id: 2
+    SuperMimic:
+      id: 3
+      type: SuperMimic
+  SuperMimic_common:
+    entry_blend_s: 0.5
+    end_state: FixStand
+    ref_deviation: {enable: true, grav_z: -0.5, frames: 5, grace_ticks: 25}
+    direct_reference_joints: [
+      left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_joint,
+      right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_joint,
+    ]
+    gain_override:
+      head_pitch_joint: [100.5, 10.9]
+      left_shoulder_pitch_joint: [200.0, 12.0]
+  SuperMimic:
+    policy: config/policy/supermimic/walk1_subject2/exported/policy_motion.onnx
+    motion_file: config/policy/supermimic/walk1_subject2/params/walk1_subject2.npz
+    start_frame: 389
+    play_frames: 1350
+"""
+
+
+def _valid_state_supermimic_metadata() -> dict:
+    return {
+        "joint_names": ",".join(mod.H2X_SDK_JOINT_NAMES),
+        "joint_stiffness": ",".join(["100.0"] * 31),
+        "joint_damping": ",".join(["8.0"] * 31),
+        "default_joint_pos": ",".join(["0.0"] * 31),
+        "action_scale": ",".join(["0.25"] * 23),
+    }
 
 
 def _make_npy(descr: str, shape, payload: bytes, fortran_order: bool = False) -> bytes:
@@ -243,6 +289,79 @@ class TestSuperMimicH2XDeployAuditor(unittest.TestCase):
             res = mod.audit_supermimic_h2x(policy_dir=pdir)
             self.assertTrue(res["passed"], res)
             self.assertTrue(res["motion_npz"]["arrays"]["root_quat_w"]["fortran_order"])
+
+    def test_12_v121_clean_state_supermimic_config_and_onnx_metadata_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg = root / "config.yaml"
+            onnx_p = root / "policy_motion.onnx"
+            cfg.write_text(VALID_STATE_SUPERMIMIC_CONFIG, encoding="utf-8")
+            onnx_p.write_bytes(_build_synthetic_onnx(metadata_props=_valid_state_supermimic_metadata()))
+            res = mod.audit_supermimic_h2x(config_yaml=cfg, onnx_path=onnx_p)
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["mode"], "state_supermimic_9cbbefdbbd")
+            self.assertEqual(res["config_yaml"]["supermimic_states_count"], 1)
+            self.assertEqual(res["onnx"]["metadata_props"]["action_scale_count"], 23)
+
+    def test_13_v121_duplicate_supermimic_common_block_fails_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.yaml"
+            dup_block = "\n  SuperMimic_common:\n    entry_blend_s: 0.5\n    ref_deviation: {enable: true, grav_z: -0.5, frames: 5, grace_ticks: 25}\n"
+            cfg.write_text(VALID_STATE_SUPERMIMIC_CONFIG + dup_block, encoding="utf-8")
+            res = mod.audit_supermimic_h2x(config_yaml=cfg)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("Duplicate YAML key 'FSM.SuperMimic_common'" in e for e in res["errors"]))
+
+    def test_14_v121_direct_reference_held_joint_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.yaml"
+            bad = VALID_STATE_SUPERMIMIC_CONFIG.replace("left_elbow_joint", "head_pitch_joint")
+            cfg.write_text(bad, encoding="utf-8")
+            res = mod.audit_supermimic_h2x(config_yaml=cfg)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("not a policy joint" in e for e in res["errors"]))
+
+    def test_15_v121_bad_gain_override_joint_and_tuple_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.yaml"
+            bad = VALID_STATE_SUPERMIMIC_CONFIG.replace("head_pitch_joint: [100.5, 10.9]", "bogus_joint: [100.5, -1.0]")
+            cfg.write_text(bad, encoding="utf-8")
+            res = mod.audit_supermimic_h2x(config_yaml=cfg)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("unknown H2X SDK joint 'bogus_joint'" in e for e in res["errors"]))
+            self.assertTrue(any("[kp > 0, kd > 0]" in e for e in res["errors"]))
+
+    def test_16_v121_invalid_ref_deviation_grav_z_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.yaml"
+            bad = VALID_STATE_SUPERMIMIC_CONFIG.replace("grav_z: -0.5", "grav_z: 0.2")
+            cfg.write_text(bad, encoding="utf-8")
+            res = mod.audit_supermimic_h2x(config_yaml=cfg)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("ref_deviation.grav_z" in e for e in res["errors"]))
+
+    def test_17_v121_onnx_metadata_missing_or_wrong_scale_len_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg = root / "config.yaml"
+            onnx_p = root / "policy_motion.onnx"
+            cfg.write_text(VALID_STATE_SUPERMIMIC_CONFIG, encoding="utf-8")
+            bad_meta = _valid_state_supermimic_metadata()
+            bad_meta["action_scale"] = ",".join(["0.25"] * 31)  # must be 23, not 31
+            onnx_p.write_bytes(_build_synthetic_onnx(metadata_props=bad_meta))
+            res = mod.audit_supermimic_h2x(config_yaml=cfg, onnx_path=onnx_p)
+            self.assertFalse(res["passed"])
+            self.assertTrue(any("action_scale" in e and "23" in e for e in res["errors"]))
+
+    def test_18_v121_cli_catches_duplicate_key_exit_code_1(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / "config.yaml"
+            cfg.write_text(
+                VALID_STATE_SUPERMIMIC_CONFIG + "\n  SuperMimic_common:\n    entry_blend_s: 0.5\n",
+                encoding="utf-8",
+            )
+            rc = mod.main(["--config-yaml", str(cfg)])
+            self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

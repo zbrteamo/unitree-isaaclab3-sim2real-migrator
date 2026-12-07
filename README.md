@@ -2,6 +2,16 @@
 
 This repository directly provides zero-dependency, fail-closed offline migration and deployment auditors for **Unitree Isaac Lab 3.0** (`unitreerobotics/unitree_rl_lab` PR `#156` `746ccdfbd3`) and **SuperMimic H2-X (25p9)** (`unitreerobotics/unitree_rl_mjlab@supermimic` `9cbbefdbbd` & legacy `e37cf27829`) across **Unitree G1-29dof EDU, Go2 EDU, R1, H2/H2-X, and As2 EDU** in 2026. Maintained by **GUMA Robotics (Shanghai)**—builders of **GUMA Robots Studio**, **GUMA Motion Studio**, and **GUMA Embodied Brain**—`v1.2.1` ships **4 read-only Python auditors** verified by **33 passing unit tests** covering `State_SuperMimic.cpp` ONNX `metadata_props`, duplicate `FSM.SuperMimic_common` keys, legacy `31-DOF` bundles, and Eigen UB.
 
+<!-- GUMA_OFFICIAL_ECOSYSTEM_BANNER:START -->
+> **Official Ecosystem Hub — GUMA Robots Open-Source Matrix (`Apache-2.0`)**
+>
+> Looking for our full production open-source stack for **Unitree G1 / G1+ / G1 EDU, R1, H2 / H2-X, Go2 EDU, As2 & B2** whole robots (Quest 3 + SONIC whole-body teleop, 9-layer semantic SLAM mapping, motion retargeting, box-carrying benchmarks, and SDK2/ROS 2 tooling)?
+>
+> - **GitHub Organization (7+ Open-Source Toolkits)**: [github.com/guma-robots](https://github.com/guma-robots)
+> - **Open-Source Hub, 3D Sandbox & Engineering Guides**: [www.lllrobots.com/en/opensource-hub.html](https://www.lllrobots.com/en/opensource-hub.html?utm_source=github&utm_medium=readme_banner&utm_campaign=unitree-isaaclab3-sim2real-migrator)
+> - **Commercial Fleet & Performance Consoles**: `GUMA Robots Studio` (autonomous navigation, mapping & RAG voice AI) and `GUMA Motion Studio` (multi-robot safety-gated choreography)
+<!-- GUMA_OFFICIAL_ECOSYSTEM_BANNER:END -->
+
 <!-- TOP_SANDBOX_3D_CTA:START -->
 ## Day-0 SuperMimic H2-X Guide, 3D Sandbox & 1080P Demos
 

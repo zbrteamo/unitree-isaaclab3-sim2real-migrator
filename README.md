@@ -3,13 +3,22 @@
 This repository directly provides zero-dependency, fail-closed offline migration and deployment auditors for **Unitree Isaac Lab 3.0** (`unitreerobotics/unitree_rl_lab` PR `#156` `746ccdfbd3`) and **SuperMimic H2-X (25p9)** (`unitreerobotics/unitree_rl_mjlab@supermimic` `9cbbefdbbd` & legacy `e37cf27829`) across **Unitree G1-29dof EDU, Go2 EDU, R1, H2/H2-X, and As2 EDU** in 2026. Maintained by **GUMA Robotics (Shanghai)**—builders of **GUMA Robots Studio**, **GUMA Motion Studio**, and **GUMA Embodied Brain**—`v1.2.1` ships **4 read-only Python auditors** verified by **33 passing unit tests** covering `State_SuperMimic.cpp` ONNX `metadata_props`, duplicate `FSM.SuperMimic_common` keys, legacy `31-DOF` bundles, and Eigen UB.
 
 <!-- GUMA_OFFICIAL_ECOSYSTEM_BANNER:START -->
-> **Official Ecosystem Hub — GUMA Robots Open-Source Matrix (`Apache-2.0`)**
->
-> Looking for our full production open-source stack for **Unitree G1 / G1+ / G1 EDU, R1, H2 / H2-X, Go2 EDU, As2 & B2** whole robots (Quest 3 + SONIC whole-body teleop, 9-layer semantic SLAM mapping, motion retargeting, box-carrying benchmarks, and SDK2/ROS 2 tooling)?
->
-> - **GitHub Organization (7+ Open-Source Toolkits)**: [github.com/guma-robots](https://github.com/guma-robots)
-> - **Open-Source Hub, 3D Sandbox & Engineering Guides**: [www.lllrobots.com/en/opensource-hub.html](https://www.lllrobots.com/en/opensource-hub.html?utm_source=github&utm_medium=readme_banner&utm_campaign=unitree-isaaclab3-sim2real-migrator)
-> - **Commercial Fleet & Performance Consoles**: `GUMA Robots Studio` (autonomous navigation, mapping & RAG voice AI) and `GUMA Motion Studio` (multi-robot safety-gated choreography)
+<div align="center">
+  <a href="https://github.com/guma-robots/guma-unitree-devkit">
+    <img src="https://www.lllrobots.com/assets/github-media/hero_banner_guma_unitree.png" alt="GUMA Unitree Toolkit — Real Unitree G1, H2-X, As2-W &amp; B2-Ex Open-Source Stack" width="100%">
+  </a>
+  <p>
+    <strong>⭐ Upgrade to the All-in-One <a href="https://github.com/guma-robots/guma-unitree-devkit">GUMA Unitree Toolkit (<code>guma-unitree-devkit</code>)</a> — 8 Real-Robot Demo GIFs &amp; 1-Command CLI</strong><br>
+    Unitree G1 Stage Choreography · G1-Boxing Battle · Autonomous Box Carrying · Quest 3 + SONIC Teleop · 9-Layer Semantic SLAM · As2-W / B2-Ex Oilfield Patrol
+  </p>
+  <p>
+    <a href="https://github.com/guma-robots/guma-unitree-devkit"><strong>⭐ Star guma-unitree-devkit</strong></a> ·
+    <a href="https://github.com/guma-robots"><strong>GitHub Org (guma-robots)</strong></a> ·
+    <a href="https://www.lllrobots.com/en/opensource-hub.html?utm_source=github&utm_medium=readme_banner_v2&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Open-Source Hub</strong></a> ·
+    <a href="https://www.lllrobots.com/studio-demo/?utm_source=github&utm_medium=readme_banner_v2&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Zero-Login 3D Sandbox</strong></a>
+  </p>
+  <sub>Production consoles for genuine Unitree whole robots: <strong>GUMA Robots Studio</strong> &amp; <strong>GUMA Motion Studio</strong></sub>
+</div>
 <!-- GUMA_OFFICIAL_ECOSYSTEM_BANNER:END -->
 
 <!-- TOP_SANDBOX_3D_CTA:START -->

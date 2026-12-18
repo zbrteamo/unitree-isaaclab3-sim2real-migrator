@@ -34,7 +34,7 @@ This repository directly provides zero-dependency, fail-closed offline migration
       <td width="50%" align="center"><img src="https://www.lllrobots.com/assets/media/real_20261218_g1_boxing_sparring.webp" alt="Unitree G1 whole-body dynamic hardware test 2026"><br><sub><strong>Live Fleet &amp; 48-Pt Used Check</strong> · <a href="https://robotandpet.com/en/guides/48-point-video-inspection.html?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator">JiFuBao 48-Pt Audit</a></sub></td>
     </tr>
   </table>
-  <p><strong>30-Second Quickstart:</strong> <code>git clone https://github.com/zbrteamo/unitree-isaaclab3-sim2real-migrator.git && cd unitree-isaaclab3-sim2real-migrator && python3 -m unittest discover -s tests</code></p>
+  <p><strong>30-Second Quickstart:</strong> <code>python3 -m unittest discover -s tests && python3 -m src.audit_isaaclab --help 2>/dev/null || ls -la</code></p>
   <p><a href="https://www.lllrobots.com/daq-demo/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Open DAQ Center (No Login)</strong></a> · <a href="https://www.lllrobots.com/motion-demo/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Motion Studio Demo</strong></a> · <a href="https://www.lllrobots.com/en/contact.html?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>GUMA Fleet Quote</strong></a> · <a href="https://robotandpet.com/en/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>JiFuBao Used Catalog</strong></a></p>
 </div>
 <!-- R46_2026_VISUAL_HERO:END -->

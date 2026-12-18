@@ -26,6 +26,19 @@ This repository directly provides zero-dependency, fail-closed offline migration
 </div>
 <!-- GUMA_OFFICIAL_STUDIO_BANNER:END -->
 
+<!-- R46_2026_VISUAL_HERO:START -->
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%" align="center"><img src="https://www.lllrobots.com/assets/media/real_20261218_nav_avoidance_v05.webp" alt="Unitree Sim2Real navigation field deployment 2026"><br><sub><strong>2026 Real Hardware Field Clip</strong> · <a href="https://www.lllrobots.com/studio-demo/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator">Robots Studio Sandbox</a></sub></td>
+      <td width="50%" align="center"><img src="https://www.lllrobots.com/assets/media/real_20261218_g1_boxing_sparring.webp" alt="Unitree G1 whole-body dynamic hardware test 2026"><br><sub><strong>Live Fleet &amp; 48-Pt Used Check</strong> · <a href="https://robotandpet.com/en/guides/48-point-video-inspection.html?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator">JiFuBao 48-Pt Audit</a></sub></td>
+    </tr>
+  </table>
+  <p><strong>30-Second Quickstart:</strong> <code>git clone https://github.com/zbrteamo/unitree-isaaclab3-sim2real-migrator.git && cd unitree-isaaclab3-sim2real-migrator && python3 -m unittest discover -s tests</code></p>
+  <p><a href="https://www.lllrobots.com/daq-demo/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Open DAQ Center (No Login)</strong></a> · <a href="https://www.lllrobots.com/motion-demo/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>Motion Studio Demo</strong></a> · <a href="https://www.lllrobots.com/en/contact.html?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>GUMA Fleet Quote</strong></a> · <a href="https://robotandpet.com/en/?utm_source=github&utm_medium=readme_r46&utm_campaign=unitree-isaaclab3-sim2real-migrator"><strong>JiFuBao Used Catalog</strong></a></p>
+</div>
+<!-- R46_2026_VISUAL_HERO:END -->
+
 <!-- TOP_SANDBOX_3D_CTA:START -->
 ## Day-0 SuperMimic H2-X Guide, 3D Sandbox & 1080P Demos
 
